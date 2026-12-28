@@ -98,7 +98,7 @@
           <span class="kv__label">Size</span>
           <span
             class="tx-size__val"
-            :class="{ 'tx-size__val--warn': sizeStats.max > TX_SIZE_WARN_BYTES }"
+            :class="{ 'tx-size__val--warn': sizeStats.oversized > 0 }"
           >{{ formatBytes(sizeStats.max) }}</span>
         </div>
         <div class="kv__row">
@@ -179,7 +179,7 @@
           <span
             v-if="sizeStats.oversized"
             class="tx-size__warn"
-          >⚠ {{ sizeStats.oversized }} over {{ formatBytes(TX_SIZE_WARN_BYTES) }}</span>
+          >⚠ {{ sizeStats.oversized }} over {{ sizeLimit.label }}</span>
         </div>
         <div class="export-row">
           <button
@@ -217,8 +217,8 @@
               <code class="kv__val">{{ truncateHex(hex) }}</code>
               <span
                 class="tx-size__val"
-                :class="{ 'tx-size__val--warn': hexByteSize(hex) > TX_SIZE_WARN_BYTES }"
-              >{{ formatBytes(hexByteSize(hex)) }}</span>
+                :class="{ 'tx-size__val--warn': txSizes[index].relay > sizeLimit.value }"
+              >{{ formatBytes(txSizes[index].bytes) }}</span>
               <button
                 class="btn btn--ghost btn--micro"
                 @click="copyToClipboard(hex)"
@@ -245,11 +245,12 @@ import { downloadBlob, gzipBlob, timestampSlug } from '../composables/download';
 import { pickFile, readTextFromFile, normalizeTxImport } from '../composables/upload';
 import {
   truncateHex,
-  hexByteSize,
   formatBytes,
   txSizeStats,
-  TX_SIZE_WARN_BYTES,
+  type TxSize,
+  type TxSizeStats,
 } from '../utils';
+import { measureTx, sizeLimit } from '../composables/txSize';
 
 interface Progress { current: number; total: number }
 
@@ -300,18 +301,20 @@ export default defineComponent({
       if (this.submitProgress.total > 1) return `Submitting ${this.submitProgress.current}/${this.submitProgress.total}`;
       return 'Submitting';
     },
-    sizeStats() {
-      return txSizeStats(this.finalisedTxList);
+    txSizes(): TxSize[] {
+      return this.finalisedTxList.map((hex) => measureTx(hex, this.chain, this.isTestnet));
     },
-    TX_SIZE_WARN_BYTES() {
-      return TX_SIZE_WARN_BYTES;
+    sizeLimit() {
+      return sizeLimit(this.chain);
+    },
+    sizeStats(): TxSizeStats {
+      return txSizeStats(this.txSizes, this.sizeLimit.value);
     },
   },
   methods: {
     copyToClipboard,
     truncateHex,
     formatBytes,
-    hexByteSize,
     txExplorerUrl,
     async importFromFile(): Promise<void> {
       this.importError = '';

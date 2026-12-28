@@ -348,7 +348,7 @@
           <span class="kv__label">Size</span>
           <span
             class="tx-size__val"
-            :class="{ 'tx-size__val--warn': signedSizeStats.max > TX_SIZE_WARN_BYTES }"
+            :class="{ 'tx-size__val--warn': signedSizeStats.oversized > 0 }"
           >{{ formatBytes(signedSizeStats.max) }}</span>
         </div>
         <div class="kv__row">
@@ -378,7 +378,7 @@
           <span
             v-if="signedSizeStats.oversized"
             class="tx-size__warn"
-          >⚠ {{ signedSizeStats.oversized }} over {{ formatBytes(TX_SIZE_WARN_BYTES) }}</span>
+          >⚠ {{ signedSizeStats.oversized }} over {{ sizeLimit.label }}</span>
         </div>
         <div class="export-row">
           <button
@@ -416,8 +416,8 @@
               <code class="kv__val">{{ truncateHex(hex) }}</code>
               <span
                 class="tx-size__val"
-                :class="{ 'tx-size__val--warn': hexByteSize(hex) > TX_SIZE_WARN_BYTES }"
-              >{{ formatBytes(hexByteSize(hex)) }}</span>
+                :class="{ 'tx-size__val--warn': txSizes[index].relay > sizeLimit.value }"
+              >{{ formatBytes(txSizes[index].bytes) }}</span>
               <button
                 class="btn btn--ghost btn--micro"
                 @click="copyToClipboard(hex)"
@@ -456,11 +456,12 @@ import {
 import {
   truncateHex,
   isValidHex,
-  hexByteSize,
   formatBytes,
   txSizeStats,
-  TX_SIZE_WARN_BYTES,
+  type TxSize,
+  type TxSizeStats,
 } from '../utils';
+import { measureTx, sizeLimit } from '../composables/txSize';
 
 function reverseHex(hex: string): string {
   return Buffer.from(hex, 'hex').reverse().toString('hex');
@@ -576,11 +577,14 @@ export default defineComponent({
       }
       return groups;
     },
-    signedSizeStats() {
-      return txSizeStats(this.signedTxList);
+    txSizes(): TxSize[] {
+      return this.signedTxList.map((hex) => measureTx(hex, this.chain, this.isTestnet));
     },
-    TX_SIZE_WARN_BYTES() {
-      return TX_SIZE_WARN_BYTES;
+    sizeLimit() {
+      return sizeLimit(this.chain);
+    },
+    signedSizeStats(): TxSizeStats {
+      return txSizeStats(this.txSizes, this.sizeLimit.value);
     },
     hexError(): string {
       const raw = (this.signedTx.rawtx || '').trim();
@@ -602,7 +606,6 @@ export default defineComponent({
     copyToClipboard,
     truncateHex,
     formatBytes,
-    hexByteSize,
     analyzeSigStatus(txs: string[]): SigStatus[] {
       const rs = (this.signedTx.redeemScript || '').trim();
       if (!rs) return [];

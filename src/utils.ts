@@ -51,9 +51,8 @@ export function isValidHex(s: unknown): boolean {
   return /^[0-9a-fA-F]+$/.test(trimmed);
 }
 
-// Soft threshold at which a transaction starts approaching node/relay
-// limits. Standard relay max is 100 KB on bitcoin, blocks accept much more,
-// but 750 KB is a useful "you should probably split this" warning level.
+// Soft "you should probably split this" level for Flux. Bitcoin has its own,
+// lower limit; see composables/txSize.ts.
 export const TX_SIZE_WARN_BYTES = 750 * 1024;
 
 // Hex strings are 2 chars per byte. Math.ceil to be conservative against
@@ -70,6 +69,12 @@ export function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+export interface TxSize {
+  bytes: number;
+  // Size as counted against the node relay limit (virtual size on bitcoin).
+  relay: number;
+}
+
 export interface TxSizeStats {
   count: number;
   total: number;
@@ -78,8 +83,8 @@ export interface TxSizeStats {
   oversized: number;
 }
 
-export function txSizeStats(hexes: string[]): TxSizeStats {
-  const sizes = hexes.map(hexByteSize);
+export function txSizeStats(txs: TxSize[], limit: number): TxSizeStats {
+  const sizes = txs.map((t) => t.bytes);
   const count = sizes.length;
   const total = sizes.reduce((a, b) => a + b, 0);
   return {
@@ -87,7 +92,7 @@ export function txSizeStats(hexes: string[]): TxSizeStats {
     total,
     avg: count ? total / count : 0,
     max: count ? Math.max(...sizes) : 0,
-    oversized: sizes.filter((s) => s > TX_SIZE_WARN_BYTES).length,
+    oversized: txs.filter((t) => t.relay > limit).length,
   };
 }
 

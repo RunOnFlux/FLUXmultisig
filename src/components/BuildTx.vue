@@ -261,11 +261,15 @@
           </button>
         </div>
         <div class="kv__row tx-size">
-          <span class="kv__label">Size</span>
+          <span class="kv__label">Unsigned</span>
+          <span class="tx-size__val">{{ formatBytes(unsignedTotal) }}</span>
+        </div>
+        <div class="kv__row tx-size">
+          <span class="kv__label">Signed (est.)</span>
           <span
             class="tx-size__val"
-            :class="{ 'tx-size__val--warn': sizeStats.max > TX_SIZE_WARN_BYTES }"
-          >{{ formatBytes(sizeStats.max) }}</span>
+            :class="{ 'tx-size__val--warn': sizeStats.oversized > 0 }"
+          >~{{ formatBytes(sizeStats.max) }} · {{ multisigLabel }}</span>
         </div>
         <div class="kv__row">
           <span class="kv__label">Export</span>
@@ -288,13 +292,15 @@
         class="multi"
       >
         <div class="tx-size tx-size--multi">
-          <span>Avg size <strong>{{ formatBytes(sizeStats.avg) }}</strong></span>
-          <span>Max <strong>{{ formatBytes(sizeStats.max) }}</strong></span>
-          <span>Total <strong>{{ formatBytes(sizeStats.total) }}</strong></span>
+          <span>Est. signed size ({{ multisigLabel }}):</span>
+          <span>Avg <strong>~{{ formatBytes(sizeStats.avg) }}</strong></span>
+          <span>Max <strong>~{{ formatBytes(sizeStats.max) }}</strong></span>
+          <span>Total <strong>~{{ formatBytes(sizeStats.total) }}</strong></span>
+          <span>Unsigned total <strong>{{ formatBytes(unsignedTotal) }}</strong></span>
           <span
             v-if="sizeStats.oversized"
             class="tx-size__warn"
-          >⚠ {{ sizeStats.oversized }} over {{ formatBytes(TX_SIZE_WARN_BYTES) }}</span>
+          >⚠ {{ sizeStats.oversized }} over {{ sizeLimit.label }}</span>
         </div>
         <div class="export-row">
           <button
@@ -332,8 +338,8 @@
               <code class="kv__val">{{ truncateHex(item.hex) }}</code>
               <span
                 class="tx-size__val"
-                :class="{ 'tx-size__val--warn': hexByteSize(item.hex) > TX_SIZE_WARN_BYTES }"
-              >{{ formatBytes(hexByteSize(item.hex)) }}</span>
+                :class="{ 'tx-size__val--warn': signedSizes[index].relay > sizeLimit.value }"
+              >~{{ formatBytes(signedSizes[index].bytes) }}</span>
               <button
                 class="btn btn--ghost btn--micro"
                 @click="copyToClipboard(item.hex)"
@@ -370,8 +376,16 @@ import {
   hexByteSize,
   formatBytes,
   txSizeStats,
-  TX_SIZE_WARN_BYTES,
+  type TxSize,
+  type TxSizeStats,
 } from '../utils';
+import {
+  DEFAULT_MULTISIG,
+  estimateSignedSize,
+  savedMultisigFor,
+  sizeLimit,
+  type MultisigShape,
+} from '../composables/txSize';
 
 const FLUX_COLLATERAL_AMOUNTS = new Set([4000000000000, 1250000000000, 100000000000]);
 
@@ -464,11 +478,29 @@ export default defineComponent({
       if (!a) return '';
       return isValidAddress(a, this.chain, this.isTestnet) ? '' : this.addressErrorLabel;
     },
-    sizeStats() {
-      return txSizeStats(this.unsignedTxList.map((t) => t.hex));
+    savedMultisig(): MultisigShape | null {
+      // Use the address the list was built from, not the live input.
+      const built = this.unsignedTxList[0];
+      return built ? savedMultisigFor(built.myAddress, this.chain, this.isTestnet) : null;
     },
-    TX_SIZE_WARN_BYTES() {
-      return TX_SIZE_WARN_BYTES;
+    multisigLabel(): string {
+      const { m, n } = this.savedMultisig || DEFAULT_MULTISIG;
+      return this.savedMultisig ? `${m}-of-${n}` : `assuming ${m}-of-${n}`;
+    },
+    signedSizes(): TxSize[] {
+      const shape = this.savedMultisig || DEFAULT_MULTISIG;
+      return this.unsignedTxList.map(
+        (t) => estimateSignedSize(t.hex, this.chain, this.isTestnet, shape),
+      );
+    },
+    unsignedTotal(): number {
+      return this.unsignedTxList.reduce((sum, t) => sum + hexByteSize(t.hex), 0);
+    },
+    sizeLimit() {
+      return sizeLimit(this.chain);
+    },
+    sizeStats(): TxSizeStats {
+      return txSizeStats(this.signedSizes, this.sizeLimit.value);
     },
   },
   watch: {
@@ -486,7 +518,6 @@ export default defineComponent({
     copyToClipboard,
     truncateHex,
     formatBytes,
-    hexByteSize,
     exportFilename(ext: string): string {
       const env = this.isTestnet ? 'testnet' : 'mainnet';
       return `unsigned-tx-${this.chain}-${env}-${timestampSlug()}.${ext}`;
