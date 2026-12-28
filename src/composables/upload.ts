@@ -38,18 +38,11 @@ export function pickFile(accept = '.json,.gz,.json.gz,application/json,applicati
     input.addEventListener('change', () => {
       finish(input.files && input.files[0] ? input.files[0] : null);
     });
-    // 'cancel' is supported in modern browsers; fallback to focus heuristic.
+    // Rely on 'change'/'cancel' only. Don't infer a cancel from window focus:
+    // focus can return well before the browser delivers the picked file, so
+    // any timeout there can silently drop a valid selection. Every browser
+    // with DecompressionStream (needed above) also supports 'cancel'.
     input.addEventListener('cancel', () => finish(null));
-    // When the window regains focus after the dialog closes, the picked
-    // file (if any) is already on input.files synchronously — read it
-    // directly rather than assuming a cancel. On Chrome the focus event
-    // can beat the change event, so resolving null here would silently
-    // drop a valid selection.
-    window.addEventListener('focus', () => {
-      setTimeout(() => {
-        finish(input.files && input.files[0] ? input.files[0] : null);
-      }, 300);
-    }, { once: true });
     document.body.appendChild(input);
     input.click();
   });
